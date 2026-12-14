@@ -108,11 +108,40 @@ struct TitleRole {
     role_id: RoleId,
 }
 
-static TITLE_ROLES: LazyLock<[TitleRole; 2]> = LazyLock::new(||
+static TITLE_ROLES: LazyLock<[TitleRole; 14]> = LazyLock::new(||
     [
         // These can be combined with other titles. Ex: mrekk's "osu! Champion / Limit Breaker" or fieryrage's "Former osu! Champion: 2023 / Mapping Architect".
-        TitleRole { regex: Regex::new(r"Former osu! Champion: \d{4}").unwrap(), role_id: RoleId::new(123) },
-        TitleRole { regex: Regex::new(r"osu! Champion( |$)").unwrap(), role_id: RoleId::new(456) },
+        // Some titles do not match the current standard. Ex: Uan's (https://osu.ppy.sh/users/147623) "Former osu! Champion: OWC#1".
+        // But other titles do match the current standard even when using old tournament naming. Ex: "Taiko World Cup #3" (https://osu.ppy.sh/wiki/en/Tournaments/TWC/3) and yikao's (https://osu.ppy.sh/users/352674) "Former osu!taiko Champion: 2013".
+        // Some titles do not match what the tournament says they're supposed to be. Ex: jhlee0133's (https://osu.ppy.sh/users/140148) "Former osu!mania 4K & 7K Champion: 2014" which is said to be "osu!mania Champion" (and currently should be "Former osu!mania Champion") in https://osu.ppy.sh/wiki/en/Tournaments/MWC/2014.
+        // Standard
+        TitleRole { regex: Regex::new(r"osu! Champion( |$)").unwrap(), role_id: RoleId::new(1) },
+        TitleRole { regex: Regex::new(r"Former osu! Champion").unwrap(), role_id: RoleId::new(2) },
+
+        // Mania 4k/7k
+        // 4k/7k MWC only happened once https://osu.ppy.sh/wiki/en/Tournaments/MWC/2014
+        // Winning both 4k and 7k in the same year gets a different title. See: https://osu.ppy.sh/users/1482965
+        // Winning 4k or 7k in a different year from the other only shows the most recent victory
+        TitleRole { regex: Regex::new(r"osu!mania Champion( |$)").unwrap(), role_id: RoleId::new(3) },
+        TitleRole { regex: Regex::new(r"Former osu!mania Champion").unwrap(), role_id: RoleId::new(4) },
+        TitleRole { regex: Regex::new(r"osu!mania 4K & 7K Champion( |$)").unwrap(), role_id: RoleId::new(5) },
+        TitleRole { regex: Regex::new(r"Former osu!mania 4K & 7K Champion").unwrap(), role_id: RoleId::new(6) },
+
+        // Mania 4k
+        TitleRole { regex: Regex::new(r"osu!mania 4K Champion( |$)").unwrap(), role_id: RoleId::new(7) },
+        TitleRole { regex: Regex::new(r"Former osu!mania 4K Champion").unwrap(), role_id: RoleId::new(8) },
+
+        // Mania 7k
+        TitleRole { regex: Regex::new(r"osu!mania 7K Champion( |$)").unwrap(), role_id: RoleId::new(9) },
+        TitleRole { regex: Regex::new(r"Former osu!mania 7K Champion").unwrap(), role_id: RoleId::new(10) },
+
+        // Taiko
+        TitleRole { regex: Regex::new(r"osu!taiko Champion( |$)").unwrap(), role_id: RoleId::new(11) },
+        TitleRole { regex: Regex::new(r"Former osu!taiko Champion").unwrap(), role_id: RoleId::new(12) },
+
+        // Catch
+        TitleRole { regex: Regex::new(r"osu!catch Champion( |$)").unwrap(), role_id: RoleId::new(13) },
+        TitleRole { regex: Regex::new(r"Former osu!catch Champion").unwrap(), role_id: RoleId::new(14) },
     ]
 );
 
