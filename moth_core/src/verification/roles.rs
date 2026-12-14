@@ -1,3 +1,6 @@
+use std::sync::LazyLock;
+
+use regex::Regex;
 use rosu_v2::{
     model::GameMode,
     model::user::UserBeatmapsetsKind,
@@ -99,6 +102,48 @@ fn find_role_for_rank(ranges: &[RoleRange], rank: u32) -> RoleId {
         .map(|range| range.role_id)
         .expect("All ranges have a u32::MAX")
 }
+
+struct TitleRole {
+    regex: Regex,
+    role_id: RoleId,
+}
+
+static TITLE_ROLES: LazyLock<[TitleRole; 14]> = LazyLock::new(||
+    [
+        // These can be combined with other titles. Ex: mrekk's "osu! Champion / Limit Breaker" or fieryrage's "Former osu! Champion: 2023 / Mapping Architect".
+        // Some titles do not match the current standard. Ex: Uan's (https://osu.ppy.sh/users/147623) "Former osu! Champion: OWC#1".
+        // But other titles do match the current standard even when using old tournament naming. Ex: "Taiko World Cup #3" (https://osu.ppy.sh/wiki/en/Tournaments/TWC/3) and yikao's (https://osu.ppy.sh/users/352674) "Former osu!taiko Champion: 2013".
+        // Some titles do not match what the tournament says they're supposed to be. Ex: jhlee0133's (https://osu.ppy.sh/users/140148) "Former osu!mania 4K & 7K Champion: 2014" which is said to be "osu!mania Champion" (and currently should be "Former osu!mania Champion") in https://osu.ppy.sh/wiki/en/Tournaments/MWC/2014.
+        // Standard
+        TitleRole { regex: Regex::new(r"osu! Champion( |$)").unwrap(), role_id: RoleId::new(1) },
+        TitleRole { regex: Regex::new(r"Former osu! Champion").unwrap(), role_id: RoleId::new(2) },
+
+        // Mania 4k/7k
+        // 4k/7k MWC only happened once https://osu.ppy.sh/wiki/en/Tournaments/MWC/2014
+        // Winning both 4k and 7k in the same year gets a different title. See: https://osu.ppy.sh/users/1482965
+        // Winning 4k or 7k in a different year from the other only shows the most recent victory
+        TitleRole { regex: Regex::new(r"osu!mania Champion( |$)").unwrap(), role_id: RoleId::new(3) },
+        TitleRole { regex: Regex::new(r"Former osu!mania Champion").unwrap(), role_id: RoleId::new(4) },
+        TitleRole { regex: Regex::new(r"osu!mania 4K & 7K Champion( |$)").unwrap(), role_id: RoleId::new(5) },
+        TitleRole { regex: Regex::new(r"Former osu!mania 4K & 7K Champion").unwrap(), role_id: RoleId::new(6) },
+
+        // Mania 4k
+        TitleRole { regex: Regex::new(r"osu!mania 4K Champion( |$)").unwrap(), role_id: RoleId::new(7) },
+        TitleRole { regex: Regex::new(r"Former osu!mania 4K Champion").unwrap(), role_id: RoleId::new(8) },
+
+        // Mania 7k
+        TitleRole { regex: Regex::new(r"osu!mania 7K Champion( |$)").unwrap(), role_id: RoleId::new(9) },
+        TitleRole { regex: Regex::new(r"Former osu!mania 7K Champion").unwrap(), role_id: RoleId::new(10) },
+
+        // Taiko
+        TitleRole { regex: Regex::new(r"osu!taiko Champion( |$)").unwrap(), role_id: RoleId::new(11) },
+        TitleRole { regex: Regex::new(r"Former osu!taiko Champion").unwrap(), role_id: RoleId::new(12) },
+
+        // Catch
+        TitleRole { regex: Regex::new(r"osu!catch Champion( |$)").unwrap(), role_id: RoleId::new(13) },
+        TitleRole { regex: Regex::new(r"Former osu!catch Champion").unwrap(), role_id: RoleId::new(14) },
+    ]
+);
 
 const SPECIAL_MAPPING: &[(u32, RoleId)] = &[
     // GMT
@@ -202,11 +247,18 @@ pub async fn update_roles(
         handle_maps(ctx, user.user_id, MapTypeChoice::Loved, &mut holder).await;
     }
 
+    let matched_title_roles: Vec<RoleId> = if let Some(title) = &user.title {
+        TITLE_ROLES.iter().filter_map(|x| x.regex.is_match(title).then_some(x.role_id)).collect()
+    } else {
+        Vec::new()
+    };
+
     let current_rank = user.statistics.as_ref().expect("always sent").global_rank;
     let matched_roles = SPECIAL_MAPPING
         .iter()
         .filter(|(id, _)| groups.iter().any(|g| g.id == *id))
         .map(|(_, role)| *role)
+        .chain(matched_title_roles)
         .collect::<Vec<_>>();
 
     // basically, if any condition is not equal, we recalc.
@@ -243,6 +295,11 @@ pub async fn update_roles(
     });
 
     roles.retain(|role_id| {
+        // Check if the role is a known title role
+        !TITLE_ROLES.iter().any(|r| r.role_id == *role_id)
+    });
+
+    roles.retain(|role_id| {
         // Remove role if it's in ALL_MAPPER_ROLES
         !UserMapHolder::all_roles().any(|r| r == *role_id)
     });
@@ -274,6 +331,12 @@ pub async fn update_roles(
     for (_, role_id) in SPECIAL_MAPPING {
         if member.roles.contains(role_id) && !roles.contains(role_id) {
             removed_special.push(*role_id);
+        }
+    }
+
+    for title_role in TITLE_ROLES.iter() {
+        if member.roles.contains(&title_role.role_id) && !roles.contains(&title_role.role_id) {
+            removed_special.push(*&title_role.role_id);
         }
     }
 
