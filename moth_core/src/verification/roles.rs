@@ -1,3 +1,6 @@
+use std::sync::LazyLock;
+
+use regex::Regex;
 use rosu_v2::{
     model::GameMode,
     model::user::UserBeatmapsetsKind,
@@ -99,6 +102,19 @@ fn find_role_for_rank(ranges: &[RoleRange], rank: u32) -> RoleId {
         .map(|range| range.role_id)
         .expect("All ranges have a u32::MAX")
 }
+
+struct TitleRole {
+    regex: Regex,
+    role_id: RoleId,
+}
+
+static TITLE_ROLES: LazyLock<[TitleRole; 2]> = LazyLock::new(||
+    [
+        // These can be combined with other titles. Ex: mrekk's "osu! Champion / Limit Breaker" or fieryrage's "Former osu! Champion: 2023 / Mapping Architect".
+        TitleRole { regex: Regex::new(r"Former osu! Champion: \d{4}").unwrap(), role_id: RoleId::new(123) },
+        TitleRole { regex: Regex::new(r"osu! Champion( |$)").unwrap(), role_id: RoleId::new(456) },
+    ]
+);
 
 const SPECIAL_MAPPING: &[(u32, RoleId)] = &[
     // GMT
@@ -202,11 +218,18 @@ pub async fn update_roles(
         handle_maps(ctx, user.user_id, MapTypeChoice::Loved, &mut holder).await;
     }
 
+    let matched_title_roles: Vec<RoleId> = if let Some(title) = &user.title {
+        TITLE_ROLES.iter().filter_map(|x| x.regex.is_match(title).then_some(x.role_id)).collect()
+    } else {
+        Vec::new()
+    };
+
     let current_rank = user.statistics.as_ref().expect("always sent").global_rank;
     let matched_roles = SPECIAL_MAPPING
         .iter()
         .filter(|(id, _)| groups.iter().any(|g| g.id == *id))
         .map(|(_, role)| *role)
+        .chain(matched_title_roles)
         .collect::<Vec<_>>();
 
     // basically, if any condition is not equal, we recalc.
@@ -243,6 +266,11 @@ pub async fn update_roles(
     });
 
     roles.retain(|role_id| {
+        // Check if the role is a known title role
+        !TITLE_ROLES.iter().any(|r| r.role_id == *role_id)
+    });
+
+    roles.retain(|role_id| {
         // Remove role if it's in ALL_MAPPER_ROLES
         !UserMapHolder::all_roles().any(|r| r == *role_id)
     });
@@ -274,6 +302,12 @@ pub async fn update_roles(
     for (_, role_id) in SPECIAL_MAPPING {
         if member.roles.contains(role_id) && !roles.contains(role_id) {
             removed_special.push(*role_id);
+        }
+    }
+
+    for title_role in TITLE_ROLES.iter() {
+        if member.roles.contains(&title_role.role_id) && !roles.contains(&title_role.role_id) {
+            removed_special.push(*&title_role.role_id);
         }
     }
 
